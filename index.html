@@ -20,53 +20,34 @@
     </div>
 
     <script type="module">
-        // 1. インターネットからFirebaseの主要機能を読み込む
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
         import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
         import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-        // ==========================================
-        // 🌟 ここに追加：右クリック・F12・ソース表示を禁止する処理
-        // ==========================================
-        // 画面全体の右クリックを禁止する
+        // 右クリック・開発者ツール抑止
         document.addEventListener('contextmenu', e => e.preventDefault());
-
-        // 特定のキー操作（F12、ソース表示など）をピンポイントで潰す
         document.addEventListener('keydown', function (e) {
-            // F12キーを禁止
-            if (e.key === 'F12') {
+            if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && e.key === 'I') || (e.ctrlKey && e.key === 'u')) {
                 e.preventDefault();
             }
-            // Ctrl + Shift + I (開発者ツール) を禁止
-            if (e.ctrlKey && e.shiftKey && e.key === 'I') {
-                e.preventDefault();
-            }
-            // Ctrl + U (ソースコード表示) を禁止
-            if (e.ctrlKey && e.key === 'u') {
-                e.preventDefault();
-            }
-        }); // 
+        });
 
         // ==========================================
-        // 📅 【土日解放＆完全同期版】カレンダー起動コード
+        // 📅 カレンダー起動設定（最大120日先まで解放）
         // ==========================================
+        const maxSelectableDate = new Date().fp_incr(120);
 
         const flatpickrConfig = {
             locale: "ja",
             dateFormat: "Y-m-d",
             minDate: "today",
-            maxDate: new Date().fp_incr(30),
-            // 💡 「disable: [...]」の土日ロックの記述を完全に削除しました！これで土日も選べます。
+            maxDate: maxSelectableDate,
             onChange: function (selectedDates, dateStr) {
                 if (selectedDates.length > 0) {
                     const targetDate = new Date(selectedDates[0]);
-
-                    // 1. システムの基準日付を更新
                     if (typeof window.forceUpdateDate === 'function') {
                         window.forceUpdateDate(targetDate);
                     }
-
-                    // 2. 予約フォーム内の「利用希望日」も同時に同期
                     const formDateInput = document.getElementById("reservationDate");
                     if (formDateInput && formDateInput._flatpickr) {
                         formDateInput._flatpickr.setDate(targetDate, false);
@@ -75,19 +56,44 @@
             }
         };
 
-        // ① ヘッダーの中央の日付（span）にカレンダーを適用
         flatpickr("#currentDateDisplay", flatpickrConfig);
-
-        // ② 予約フォーム内の「利用希望日」入力欄にカレンダーを適用
         flatpickr("#reservationDate", flatpickrConfig);
-        // ==========================================
-        // ==========================================
+
+        // 期間予約用の開始日・終了日カレンダー初期化
+        flatpickr("#rangeStartDate", {
+            locale: "ja",
+            dateFormat: "Y-m-d",
+            minDate: "today",
+            maxDate: maxSelectableDate,
+            defaultDate: "today",
+            onChange: function (selectedDates) {
+                if (selectedDates.length > 0) {
+                    const endFp = document.getElementById("rangeEndDate")._flatpickr;
+                    if (endFp) {
+                        endFp.set("minDate", selectedDates[0]);
+                        if (endFp.selectedDates.length === 0 || endFp.selectedDates[0] < selectedDates[0]) {
+                            endFp.setDate(selectedDates[0], false);
+                        }
+                    }
+                }
+                if (typeof window.updateRangeValidation === 'function') window.updateRangeValidation();
+            }
+        });
+
+        flatpickr("#rangeEndDate", {
+            locale: "ja",
+            dateFormat: "Y-m-d",
+            minDate: "today",
+            maxDate: maxSelectableDate,
+            defaultDate: "today",
+            onChange: function () {
+                if (typeof window.updateRangeValidation === 'function') window.updateRangeValidation();
+            }
+        });
 
         // ==========================================
-        // 🌟 開発者向け【本番用】各種設定エリア 🌟
+        // 🌟 本番用各種設定エリア 🌟
         // ==========================================
-
-        // 新しく取得した4つ目のアカウントの接続情報をここに上書き
         window.PRODUCTION_FIREBASE_CONFIG = {
             apiKey: "AIzaSyAL9f7KI0DfiOo0xqGGdAMKWFCI82k31N8",
             authDomain: "reserved-room-d300a.firebaseapp.com",
@@ -97,36 +103,29 @@
             appId: "1:821240889276:web:00fbaa6fcdd955badb75b9"
         };
 
-        // 2. 許可する会社のメールアドレスドメイン
-        window.ALLOWED_DOMAIN = "seiwa.ac.jp"; // 会社のメールドメイン に書き換え
-        // ★ここを配列に変更（4人までならカンマ区切りで追加）
+        window.ALLOWED_DOMAIN = "seiwa.ac.jp";
         window.ADMIN_EMAILS = [
             "yasumasa.terano@seiwa.ac.jp",
             "satou.masanori@seiwa.ac.jp",
             "usui.naoko@seiwa.ac.jp",
             "tachibana.ayako@seiwa.ac.jp"
         ];
-        // 「const」を消して、直接「window.」の箱にしている
+
         window.firebaseApp = initializeApp(window.PRODUCTION_FIREBASE_CONFIG);
         window.auth = getAuth(window.firebaseApp);
         window.db = getFirestore(window.firebaseApp);
 
-        // 👇 ここから追加：パスワード再設定ボタンが押された時の処理
         window.handlePasswordReset = async function () {
             const email = prompt("登録されているメールアドレスを入力してください：");
-            if (!email) return; // キャンセルされたら何もしない
+            if (!email) return;
 
-            // 会社のドメインチェック（@company.co.jp など以外は弾く）
             if (window.ALLOWED_DOMAIN && !email.endsWith("@" + window.ALLOWED_DOMAIN)) {
                 alert(`このシステムは「@${window.ALLOWED_DOMAIN}」のメールアドレスのみ利用可能です。`);
                 return;
             }
 
             try {
-                // インターネット経由でFirebaseの認証部品からメール送信機能を読み込む
                 const { sendPasswordResetEmail } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
-
-                // パスワード再設定メールを送信！
                 await sendPasswordResetEmail(window.auth, email);
                 alert("パスワード再設定メールを送信しました！メールボックスをご確認ください。\n\n迷惑メールボックスに届いている可能性があります。");
             } catch (error) {
@@ -138,12 +137,7 @@
                 }
             }
         };
-        // 👆 ここまでがパスワード再設定の処理
 
-
-        // =======================================================
-        // 🌟 ログイン時のメール確認チェック機能だけを残す
-        // =======================================================
         window.checkEmailVerificationOnLogin = function (user) {
             if (!user.emailVerified) {
                 alert("まだメールの確認が完了していません！\n届いたメールのリンクをクリックしてアカウントを有効化してください。");
@@ -154,10 +148,9 @@
             }
             return true;
         };
-        // =======================================================
     </script>
 
-    <!-- 🛠️ 設定パネル (トグル式) -->
+    <!-- 🛠️ 設定パネル -->
     <div id="configPanel" class="max-w-6xl mx-auto px-4 pt-4 hidden">
         <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
             <h3 class="text-sm font-bold text-slate-800 mb-2 flex items-center gap-1.5">
@@ -167,11 +160,10 @@
                 プログラムコードを書き換えずに、ブラウザ上で個別に一時的な接続情報を適用したい場合は、ここにFirebase設定コード（JSON）を貼り付けてください。
             </p>
             <textarea id="configInput"
-                class="w-full h-32 p-3 bg-slate-50 border border-slate-200 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                placeholder='{&#10;  "apiKey": "AIzaSy...",&#10;  "authDomain": "...",&#10;  "projectId": "...",&#10;  "storageBucket": "...",&#10;  "messagingSenderId": "...",&#10;  "appId": "..."&#10;}'></textarea>
+                class="w-full h-32 p-3 bg-slate-50 border border-slate-200 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"></textarea>
             <div class="flex justify-between items-center mt-3">
                 <button onclick="clearCustomConfig()"
-                    class="px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition font-medium">設定をクリアして規定モード（デモ/コード設定）に戻す</button>
+                    class="px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition font-medium">設定をクリアして規定モードに戻す</button>
                 <button onclick="saveCustomConfig()"
                     class="px-4 py-2 text-xs font-semibold text-white bg-blue-500 hover:bg-blue-600 rounded-xl transition shadow-sm">設定を保存して再起動</button>
             </div>
@@ -193,7 +185,7 @@
                     <div class="flex items-center gap-2 mt-0.5 select-none">
                         <p id="systemSubtitle" class="text-xs text-slate-500">読み込み中...</p>
                         <span class="text-[10px] text-slate-400 font-medium bg-slate-100 px-1.5 py-0.5 rounded">Ver:
-                            2026_07_21_01</span>
+                            2026_12_14_Range</span>
                     </div>
                 </div>
             </div>
@@ -207,8 +199,8 @@
                     </button>
 
                     <span id="currentDateDisplay"
-                        class="flatpickr-date font-semibold px-4 text-slate-700 select-none cursor-pointer hover:bg-white/50 rounded-lg py-1 transition">2026年06月23日
-                        (火)</span>
+                        class="flatpickr-date font-semibold px-4 text-slate-700 select-none cursor-pointer hover:bg-white/50 rounded-lg py-1 transition">2026年12月14日
+                        (月)</span>
 
                     <button onclick="changeDate(1)"
                         class="p-2 hover:bg-white rounded-lg transition text-slate-600 hover:text-slate-900">
@@ -225,10 +217,9 @@
             </div>
         </header>
 
-        <!-- 🔒 未ログイン時の表示：認証カード（登録/ログイン） -->
+        <!-- 🔒 未ログイン時の表示：認証カード -->
         <div id="authSection"
             class="max-w-md mx-auto my-12 bg-white rounded-2xl shadow-md border border-slate-100 overflow-hidden">
-            <!-- 動作モードステータスバナー -->
             <div id="statusBanner"
                 class="p-3 text-center text-xs font-semibold border-b flex items-center justify-center gap-2">
                 <span class="w-2 h-2 rounded-full animate-pulse"></span>
@@ -238,15 +229,13 @@
             <div class="p-6 bg-slate-50/50 border-b border-slate-100 text-center">
                 <h2 id="authTitle" class="text-lg font-bold text-slate-900">学内アカウントでサインイン</h2>
                 <p class="text-xs text-slate-500 mt-1">許可されたドメインのメールアドレスのみ利用できます</p>
-                <!-- 許可ドメイン設定 -->
                 <div
                     class="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100">
                     <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-                    <span>許可ドメイン: <strong id="allowedDomainLabel">@your-company.com</strong></span>
+                    <span>許可ドメイン: <strong id="allowedDomainLabel">@seiwa.ac.jp</strong></span>
                 </div>
             </div>
             <div class="p-6 space-y-4">
-                <!-- エラーメッセージ表示エリア -->
                 <div id="authErrorMsg"
                     class="hidden p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-xs font-medium animate-pulse">
                 </div>
@@ -262,7 +251,6 @@
                     <input type="password" id="authPassword"
                         class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm"
                         placeholder="••••••••">
-                    <!-- 💡 パスワードを忘れた場合のリンク（IDを持たせたContainerで囲みました） -->
                     <div id="forgotPasswordLinkContainer" class="text-right mt-2">
                         <button type="button" onclick="handlePasswordReset()"
                             class="text-xs text-blue-600 hover:underline">
@@ -271,7 +259,6 @@
                     </div>
                 </div>
 
-                <!-- 登録時のみ表示するプロフィール入力 -->
                 <div id="registerFields" class="hidden space-y-4 pt-2 border-t border-slate-100 animate-fadeIn">
                     <div>
                         <label class="block text-xs font-medium text-slate-500 mb-1">所属部署</label>
@@ -286,21 +273,14 @@
                             placeholder="例: 山田 太郎">
                     </div>
 
-                    <!-- 💡 ここにマニュアルのリンクを追加します -->
                     <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-center">
                         <p class="text-xs text-amber-800 font-medium mb-1.5">登録メールのリンクを押す際の手順や警告画面について</p>
                         <a href="https://mikamine-office.github.io/user-manual/" target="_blank"
                             rel="noopener noreferrer"
                             class="inline-flex items-center justify-center gap-1 w-full py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg transition shadow-sm">
                             <span>📖 図解マニュアル（別タブで開く）</span>
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M10 6H6a2 2 2 0 00-2 2v10a2 2 2 0 002 2h10a2 2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14">
-                                </path>
-                            </svg>
                         </a>
                     </div>
-
                 </div>
 
                 <button id="authPrimaryBtn"
@@ -319,63 +299,144 @@
         <!-- 🔒 ログイン時のみ表示するメイングリッド -->
         <div id="appSection" class="hidden flex flex-col gap-6">
 
-            <!-- 上部：新規予約の範囲選択フォーム -->
+            <!-- 上部：新規予約フォーム（通常予約 ＆ 期間一括予約 タブ切り替え） -->
             <div class="bg-white rounded-2xl shadow-sm p-6 border border-slate-100">
-                <h2 class="font-bold text-slate-900 flex items-center gap-2 mb-4">
-                    <i data-lucide="plus-circle" class="w-5 h-5 text-blue-500"></i> 新しい予約を登録する
-                </h2>
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 border-b border-slate-100 pb-4">
+                    <h2 class="font-bold text-slate-900 flex items-center gap-2">
+                        <i data-lucide="plus-circle" class="w-5 h-5 text-blue-500"></i> 新しい予約を登録する
+                    </h2>
 
-                <!-- ①開始・終了を2列で並べる -->
-                <div class="grid grid-cols-2 gap-4 mb-4">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-500 mb-1.5">① 開始時間</label>
-                        <select id="startSelect"
-                            class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm font-medium">
-                            <!-- JSで生成 -->
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-500 mb-1.5">② 終了時間</label>
-                        <select id="endSelect"
-                            class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm font-medium">
-                            <!-- JSで生成 -->
-                        </select>
+                    <!-- 予約モード切り替えタブ -->
+                    <div class="inline-flex bg-slate-100 p-1 rounded-xl self-start">
+                        <button type="button" id="modeSingleTab" onclick="switchBookingMode('single')"
+                            class="px-4 py-1.5 text-xs font-bold rounded-lg bg-white text-blue-600 shadow-sm transition">
+                            1日・時間指定予約
+                        </button>
+                        <button type="button" id="modeRangeTab" onclick="switchBookingMode('range')"
+                            class="px-4 py-1.5 text-xs font-bold rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1">
+                            <i data-lucide="calendar-days" class="w-3.5 h-3.5"></i> 期間・終日一括予約
+                        </button>
                     </div>
                 </div>
 
-                <!-- ②備考欄（横幅いっぱい） -->
-                <div class="mb-4">
-                    <label class="block text-xs font-semibold text-slate-500 mb-1.5">③ 備考（来客・打合せ内容など）</label>
-                    <input type="text" id="memoInput" placeholder="表示させたくない場合は、空欄でも構いません"
-                        class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm">
-                </div>
-                <div class="mb-4">
-                    <label class="block text-xs font-semibold text-slate-500 mb-1.5">利用希望日</label>
-                    <input type="text" id="reservationDate" placeholder="日付を選択してください"
-                        class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm cursor-pointer"
-                        readonly>
+                <!-- ==================== 【モード1：通常の1日・時間指定予約】 ==================== -->
+                <div id="singleBookingPanel">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1.5">① 利用希望日</label>
+                            <input type="text" id="reservationDate" placeholder="日付を選択"
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm font-medium cursor-pointer"
+                                readonly>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1.5">② 開始時間</label>
+                            <select id="startSelect"
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm font-medium">
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-500 mb-1.5">③ 終了時間</label>
+                            <select id="endSelect"
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm font-medium">
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="block text-xs font-semibold text-slate-500 mb-1.5">④ 備考（来客・打合せ内容など）</label>
+                        <input type="text" id="memoInput" placeholder="表示させたくない場合は、空欄でも構いません"
+                            class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm">
+                    </div>
+
+                    <button id="submitBookingBtn"
+                        class="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-500 hover:bg-blue-600 rounded-xl shadow-sm shadow-blue-500/10 transition flex items-center justify-center gap-1.5">
+                        <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+                        <span id="submitBtnText">この時間帯を予約する</span>
+                    </button>
+
+                    <div id="bookingValidationError"
+                        class="hidden mt-3 p-3 bg-red-50 border border-red-100 text-red-600 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                        <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                        <span id="bookingValidationErrorText">エラーテキスト</span>
+                    </div>
                 </div>
 
-                <!-- ③予約ボタン -->
-                <button id="submitBookingBtn"
-                    class="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-500 hover:bg-blue-600 rounded-xl shadow-sm shadow-blue-500/10 transition flex items-center justify-center gap-1.5">
-                    <i data-lucide="calendar-plus" class="w-4 h-4"></i>
-                    <span id="submitBtnText">この時間帯を予約する</span>
-                </button>
+                <!-- ==================== 【モード2：期間・終日一括予約】 ==================== -->
+                <div id="rangeBookingPanel" class="hidden">
+                    <div
+                        class="p-3 mb-4 bg-indigo-50/70 border border-indigo-100 rounded-xl text-xs text-indigo-800 flex items-start gap-2">
+                        <i data-lucide="info" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5"></i>
+                        <div>
+                            <p class="font-bold">期間・終日一括予約モード</p>
+                            <p class="mt-0.5">開始日時から終了日時までの間（中間の日はすべて 08:00〜19:00 の終日）を一括で予約します。</p>
+                        </div>
+                    </div>
 
-                <!-- 警告メッセージ表示エリア -->
-                <div id="bookingValidationError"
-                    class="hidden mt-3 p-3 bg-red-50 border border-red-100 text-red-600 rounded-xl text-xs font-medium flex items-center gap-1.5">
-                    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
-                    <span id="bookingValidationErrorText">エラーテキスト</span>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                        <!-- 開始日時ボックス -->
+                        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                            <span class="block text-xs font-bold text-blue-700">① 予約開始日時</span>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-500 mb-1">開始日</label>
+                                    <input type="text" id="rangeStartDate" placeholder="開始日"
+                                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold cursor-pointer"
+                                        readonly>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-500 mb-1">開始時間</label>
+                                    <select id="rangeStartTime"
+                                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold">
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 終了日時ボックス -->
+                        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                            <span class="block text-xs font-bold text-indigo-700">② 予約終了日時</span>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-500 mb-1">終了日</label>
+                                    <input type="text" id="rangeEndDate" placeholder="終了日"
+                                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold cursor-pointer"
+                                        readonly>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-slate-500 mb-1">終了時間</label>
+                                    <select id="rangeEndTime"
+                                        class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold">
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="block text-xs font-semibold text-slate-500 mb-1.5">③ 備考（期間中の利用目的など）</label>
+                        <input type="text" id="rangeMemoInput" placeholder="例：入試期間のため終日使用、工事作業など（空欄可）"
+                            class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-sm">
+                    </div>
+
+                    <button id="submitRangeBookingBtn"
+                        class="w-full py-3 px-4 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+                        <i data-lucide="calendar-check" class="w-4 h-4"></i>
+                        <span id="submitRangeBtnText">この期間を一括予約する</span>
+                    </button>
+
+                    <div id="rangeValidationError"
+                        class="hidden mt-3 p-3 bg-red-50 border border-red-200 text-red-600 rounded-xl text-xs font-medium flex items-start gap-2">
+                        <i data-lucide="alert-circle" class="w-4 h-4 shrink-0 mt-0.5"></i>
+                        <span id="rangeValidationErrorText">エラーテキスト</span>
+                    </div>
                 </div>
             </div>
 
             <!-- 下部メイングリッド：プロフィール ＆ カレンダー -->
             <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
-                <!-- 左側：自分のプロフィール・案内パネル -->
+                <!-- 左側：プロフィール・案内 -->
                 <div class="lg:col-span-1 flex flex-col gap-6">
-                    <!-- ユーザー設定 -->
                     <div class="bg-white rounded-2xl shadow-sm p-6 border border-slate-100">
                         <h2
                             class="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
@@ -391,7 +452,6 @@
                                 <span id="userEmailDisplay" class="text-slate-600 text-xs break-all">取得中...</span>
                             </div>
 
-                            <!-- 🛠️ プロフィール修正機能（異動・改姓に対応するフォーム） -->
                             <div class="pt-3 border-t border-slate-100">
                                 <button onclick="toggleProfileEditForm()"
                                     class="text-xs text-blue-500 hover:underline flex items-center gap-1">
@@ -426,21 +486,20 @@
                         </div>
                     </div>
 
-                    <!-- 凡例と機能説明 -->
                     <div class="bg-white rounded-2xl shadow-sm p-6 border border-slate-100">
                         <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-3">使い方</h2>
                         <ul class="text-xs text-slate-600 space-y-3">
                             <li class="flex gap-2">
                                 <span class="w-2 h-2 rounded-full bg-blue-600 mt-1.5 shrink-0 animate-pulse"></span>
-                                <span>上部のセレクトボックスから時間帯を選択すると、スケジュール表に予約予定エリア（青）がくっきりハイライト表示されます。</span>
+                                <span><strong>1日・時間指定予約：</strong> 1日の中で時間帯を指定して予約します。</span>
                             </li>
                             <li class="flex gap-2">
-                                <span class="w-2 h-2 rounded-full bg-red-600 mt-1.5 shrink-0"></span>
-                                <span>他の人が予約しているスロットは濃い赤色で表示され、重複しての予約は制限されます。</span>
+                                <span class="w-2 h-2 rounded-full bg-indigo-600 mt-1.5 shrink-0"></span>
+                                <span><strong>期間・終日一括予約：</strong> 複数日にわたる終日利用をまとめて一括登録できます。</span>
                             </li>
                             <li class="flex gap-2">
                                 <span class="w-2 h-2 rounded-full bg-slate-400 mt-1.5 shrink-0"></span>
-                                <span>取消ボタンを押すと、選択した30分枠の予約だけを個別にキャンセルでき、背景は綺麗な白に戻ります。</span>
+                                <span>取消ボタンを押すと、選択した30分枠の予約だけを個別にキャンセルできます。</span>
                             </li>
                         </ul>
                     </div>
@@ -459,7 +518,6 @@
                         </span>
                     </div>
 
-                    <!-- スケジュールタイムチャート -->
                     <div class="p-6 overflow-x-auto">
                         <table class="w-full border-collapse text-left text-sm min-w-[500px]">
                             <thead>
@@ -470,7 +528,6 @@
                                 </tr>
                             </thead>
                             <tbody id="scheduleBody" class="divide-y divide-slate-100">
-                                <!-- JSによって30分刻みの時間枠が生成される -->
                             </tbody>
                         </table>
                     </div>
@@ -480,19 +537,19 @@
         </div>
     </div>
 
-    <!-- 予約登録/削除用のカスタムモーダルダイアログ -->
+    <!-- カスタムモーダル -->
     <div id="modalOverlay"
         class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm hidden items-center justify-center z-50 p-4 transition-all duration-300">
         <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-100 transform scale-95 transition-all duration-300"
             id="modalBox">
             <h3 id="modalTitle" class="text-lg font-bold text-slate-900 mb-2">予約を登録しますか？</h3>
-            <p id="modalDescription" class="text-sm text-slate-500 mb-6">対象の日時: 2026/06/18 10:00 - 11:00</p>
+            <div id="modalDescription" class="text-sm text-slate-600 mb-6">対象の日時</div>
 
             <div class="flex justify-end gap-3">
-                <button onclick="closeModal()"
+                <button id="modalCancelBtn" onclick="closeModal()"
                     class="px-4 py-2 text-sm font-medium text-slate-500 hover:text-slate-800 transition">キャンセル</button>
                 <button id="modalConfirmBtn"
-                    class="px-5 py-2 text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-xl shadow-sm shadow-blue-500/10 transition">実行</button>
+                    class="px-5 py-2 text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-xl shadow-sm transition">実行</button>
             </div>
         </div>
     </div>
@@ -501,25 +558,22 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, deleteDoc, collection, onSnapshot, getDocs, writeBatch, query, where, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, doc, setDoc, deleteDoc, collection, onSnapshot, getDocs, writeBatch, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // --- 1. Firebase 接続設定の優先判定 ---
         const savedCustomConfig = localStorage.getItem('custom_firebase_config');
 
         const firebaseConfig = savedCustomConfig
             ? JSON.parse(savedCustomConfig)
             : (PRODUCTION_FIREBASE_CONFIG.apiKey
                 ? PRODUCTION_FIREBASE_CONFIG
-                : (typeof __firebase_config !== 'undefined'
-                    ? JSON.parse(__firebase_config)
-                    : {
-                        apiKey: "",
-                        authDomain: "demo-project.firebaseapp.com",
-                        projectId: "demo-project",
-                        storageBucket: "demo-project.appspot.com",
-                        messagingSenderId: "123456",
-                        appId: "1:123456:web:123456"
-                    }));
+                : {
+                    apiKey: "",
+                    authDomain: "demo-project.firebaseapp.com",
+                    projectId: "demo-project",
+                    storageBucket: "demo-project.appspot.com",
+                    messagingSenderId: "123456",
+                    appId: "1:123456:web:123456"
+                });
 
         const isDemoMode = !firebaseConfig.apiKey;
 
@@ -531,15 +585,12 @@
             appId = typeof __app_id !== 'undefined' ? __app_id : 'reception-room-secure';
         }
 
-        // --- 2. ローカルデモモード用のモックシステム ---
         let demoCurrentUser = null;
         const demoAuthListeners = [];
 
         async function mockCreateUser(email, password, dept, name) {
             let users = JSON.parse(localStorage.getItem("demo_users") || "[]");
-            if (users.find(u => u.email === email)) {
-                throw { code: "auth/email-already-in-use" };
-            }
+            if (users.find(u => u.email === email)) throw { code: "auth/email-already-in-use" };
             const uid = "demo_uid_" + Math.random().toString(36).substr(2, 9);
             const newUser = { uid, email, dept, name };
             users.push({ ...newUser, password });
@@ -552,9 +603,7 @@
         async function mockSignIn(email, password) {
             let users = JSON.parse(localStorage.getItem("demo_users") || "[]");
             const user = users.find(u => u.email === email && u.password === password);
-            if (!user) {
-                throw { code: "auth/invalid-credential" };
-            }
+            if (!user) throw { code: "auth/invalid-credential" };
             const loginUser = { uid: user.uid, email: user.email };
             setDemoUser(loginUser);
             return { user: loginUser };
@@ -562,15 +611,12 @@
 
         function setDemoUser(user) {
             demoCurrentUser = user;
-            if (user) {
-                localStorage.setItem("demo_current_user", JSON.stringify(user));
-            } else {
-                localStorage.removeItem("demo_current_user");
-            }
+            if (user) localStorage.setItem("demo_current_user", JSON.stringify(user));
+            else localStorage.removeItem("demo_current_user");
             demoAuthListeners.forEach(cb => cb(user));
         }
 
-        // --- 3. アプリケーション共通の30分時間割定義 ---
+        // --- 時間割定義 ---
         const TIME_STEPS = [
             "08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00", "11:30",
             "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00", "15:30",
@@ -587,11 +633,12 @@
         let activeModalAction = null;
         let currentUser = null;
         let isRegisterMode = false;
-        let isResetMode = false; // 🌟 新たにパスワードリセットモードの状態管理変数を追加
-        // 🌟 ここを追加：外部のカレンダーから日付を直接安全に書き換えるための窓口
+        let isResetMode = false;
+        let currentBookingMode = 'single'; // 'single' | 'range'
+
         window.forceUpdateDate = function (newDateObj) {
-            selectedDate = newDateObj; // 本物の変数を直接上書き！
-            updateDateDisplay();       // 画面とスケジュールを同期！
+            selectedDate = newDateObj;
+            updateDateDisplay();
         };
 
         const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
@@ -608,6 +655,7 @@
             setupAuthEventListeners();
             setupConfigPanelValues();
             setupBookingForm();
+            setupRangeBookingForm();
 
             document.getElementById("allowedDomainLabel").textContent = `@${ALLOWED_DOMAIN}`;
             updateModeBanner();
@@ -615,13 +663,32 @@
             if (isDemoMode) {
                 demoAuthListeners.push(handleUserChange);
                 const savedDemoUser = localStorage.getItem("demo_current_user");
-                if (savedDemoUser) {
-                    setDemoUser(JSON.parse(savedDemoUser));
-                } else {
-                    setDemoUser(null);
-                }
+                setDemoUser(savedDemoUser ? JSON.parse(savedDemoUser) : null);
             } else {
                 onAuthStateChanged(auth, handleUserChange);
+            }
+        };
+
+        // --- タブ切り替え処理 ---
+        window.switchBookingMode = function (mode) {
+            currentBookingMode = mode;
+            const singleTab = document.getElementById("modeSingleTab");
+            const rangeTab = document.getElementById("modeRangeTab");
+            const singlePanel = document.getElementById("singleBookingPanel");
+            const rangePanel = document.getElementById("rangeBookingPanel");
+
+            if (mode === 'single') {
+                singleTab.className = "px-4 py-1.5 text-xs font-bold rounded-lg bg-white text-blue-600 shadow-sm transition";
+                rangeTab.className = "px-4 py-1.5 text-xs font-bold rounded-lg text-slate-600 hover:text-slate-900 transition flex items-center gap-1";
+                singlePanel.classList.remove("hidden");
+                rangePanel.classList.add("hidden");
+                updateBookingValidation();
+            } else {
+                rangeTab.className = "px-4 py-1.5 text-xs font-bold rounded-lg bg-white text-indigo-600 shadow-sm transition flex items-center gap-1";
+                singleTab.className = "px-4 py-1.5 text-xs font-bold rounded-lg text-slate-600 hover:text-slate-900 transition";
+                singlePanel.classList.add("hidden");
+                rangePanel.classList.remove("hidden");
+                updateRangeValidation();
             }
         };
 
@@ -632,7 +699,7 @@
 
             if (isDemoMode) {
                 banner.className = "p-3 text-center text-xs font-semibold bg-amber-50 border-b border-amber-100 text-amber-800 flex items-center justify-center gap-2";
-                text.innerHTML = `<i data-lucide="info" class="w-4 h-4 text-amber-600 inline"></i> <strong>ローカルデモモードで動作中</strong> (クラウド設定なしで即時テスト可能)`;
+                text.innerHTML = `<i data-lucide="info" class="w-4 h-4 text-amber-600 inline"></i> <strong>ローカルデモモードで動作中</strong>`;
                 indicator.className = "text-xs bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1.5";
                 indicator.innerHTML = '<span class="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span> ローカル同期中';
             } else {
@@ -644,7 +711,6 @@
             lucide.createIcons();
         }
 
-        // ログイン監視 & クラウドデータベース(Firestore)からのユーザープロフィール取得ロジック
         async function handleUserChange(user) {
             if (user) {
                 currentUser = user;
@@ -652,15 +718,11 @@
 
                 if (!user.email.endsWith(`@${ALLOWED_DOMAIN}`)) {
                     showAuthError(`許可されていないドメインです。@${ALLOWED_DOMAIN} のみ利用可能です。`);
-                    if (isDemoMode) {
-                        setDemoUser(null);
-                    } else {
-                        await signOut(auth);
-                    }
+                    if (isDemoMode) setDemoUser(null);
+                    else await signOut(auth);
                     return;
                 }
 
-                // データベースから「所属部署」と「氏名」を取得する処理
                 let deptVal = "社員";
                 let nameVal = "メンバー";
 
@@ -673,24 +735,12 @@
                     }
                 } else {
                     try {
-                        // 🌟ローカルストレージではなく、Firestoreの'users'コレクションから直接読み込むように変更！
                         const userDocRef = doc(db, 'common_users', user.uid);
                         const userDocSnap = await getDoc(userDocRef);
-
                         if (userDocSnap.exists()) {
                             const prof = userDocSnap.data();
                             deptVal = prof.dept;
                             nameVal = prof.name;
-                        } else {
-                            // Firestoreにプロファイルがない場合（古いアカウントなど）、ローカルストレージからサルベージ移行する処理
-                            const legacyProfile = localStorage.getItem(`profile_${user.uid}`);
-                            if (legacyProfile) {
-                                const prof = JSON.parse(legacyProfile);
-                                deptVal = prof.dept;
-                                nameVal = prof.name;
-                                // 移行のためにFirestoreに書き込んであげる
-                                await setDoc(userDocRef, { dept: deptVal, name: nameVal, email: user.email });
-                            }
                         }
                     } catch (e) {
                         console.error("プロフィール取得エラー:", e);
@@ -698,7 +748,6 @@
                 }
 
                 document.getElementById("userProfileDisplay").textContent = `${deptVal} / ${nameVal}`;
-                // 編集フォームの初期値としてもセットしておく
                 document.getElementById("editDept").value = deptVal;
                 document.getElementById("editName").value = nameVal;
 
@@ -719,7 +768,7 @@
             renderScheduleTable();
         }
 
-        // --- 4. 認証系ロジック ---
+        // --- 認証イベントリスナー ---
         function setupAuthEventListeners() {
             const toggleBtn = document.getElementById("toggleAuthModeBtn");
             const authTitle = document.getElementById("authTitle");
@@ -732,26 +781,19 @@
                 const forgotLinkContainer = document.getElementById("forgotPasswordLinkContainer");
                 const passwordInput = document.getElementById("authPassword");
 
-                // 🌟 もし今が「パスワード再設定モード」なら、強制的にログイン画面に戻す
                 if (isResetMode) {
                     isResetMode = false;
                     isRegisterMode = false;
-
                     authTitle.textContent = "学内アカウントでサインイン";
                     primaryBtn.textContent = "ログインする";
                     toggleBtn.innerHTML = 'この三神峯事務室システムを<span class="text-red-600 font-bold">初めて</span>利用する方（新規登録）';
                     registerFields.classList.add("hidden");
-
                     if (forgotLinkContainer) forgotLinkContainer.classList.remove("hidden");
-                    if (passwordInput && passwordInput.parentElement) {
-                        passwordInput.parentElement.classList.remove("hidden"); // パスワード欄を復活
-                    }
-                    return; // 処理を抜ける
+                    if (passwordInput && passwordInput.parentElement) passwordInput.parentElement.classList.remove("hidden");
+                    return;
                 }
 
-                // 通常の「新規登録 ⇄ ログイン」の切り替え処理
                 isRegisterMode = !isRegisterMode;
-
                 if (isRegisterMode) {
                     authTitle.textContent = "新規アカウント登録";
                     primaryBtn.textContent = "アカウントを作成する";
@@ -767,32 +809,17 @@
                 }
             };
 
-            // 🌟 パスワードリセット画面へ切り替える関数
             window.handlePasswordReset = function () {
                 isResetMode = true;
-                isRegisterMode = false; // 新規登録モードは強制オフ
+                isRegisterMode = false;
                 clearAuthError();
-
-                const authTitle = document.getElementById("authTitle");
-                const primaryBtn = document.getElementById("authPrimaryBtn");
-                const toggleBtn = document.getElementById("toggleAuthModeBtn");
-                const registerFields = document.getElementById("registerFields");
-                const forgotLinkContainer = document.getElementById("forgotPasswordLinkContainer");
-
-                // 画面の表示をパスワード再設定用に書き換える
-                if (authTitle) authTitle.textContent = "パスワードの再設定";
-                if (primaryBtn) primaryBtn.textContent = "再設定メールを送信する";
-                if (toggleBtn) toggleBtn.textContent = "ログイン画面に戻る";
-
-                // 不要な入力欄やリンクを隠す
-                if (registerFields) registerFields.classList.add("hidden");
-                if (forgotLinkContainer) forgotLinkContainer.classList.add("hidden");
-
-                // パスワード入力欄自体もリセット時は不要なので隠す
+                document.getElementById("authTitle").textContent = "パスワードの再設定";
+                document.getElementById("authPrimaryBtn").textContent = "再設定メールを送信する";
+                document.getElementById("toggleAuthModeBtn").textContent = "ログイン画面に戻る";
+                document.getElementById("registerFields").classList.add("hidden");
+                document.getElementById("forgotPasswordLinkContainer").classList.add("hidden");
                 const passwordInput = document.getElementById("authPassword");
-                if (passwordInput && passwordInput.parentElement) {
-                    passwordInput.parentElement.classList.add("hidden");
-                }
+                if (passwordInput && passwordInput.parentElement) passwordInput.parentElement.classList.add("hidden");
             };
 
             primaryBtn.onclick = async () => {
@@ -800,154 +827,70 @@
                 const password = document.getElementById("authPassword").value;
                 const dept = document.getElementById("registerDept").value.trim();
                 const name = document.getElementById("registerName").value.trim();
-
                 clearAuthError();
 
-                // 🌟 パスワードリセットモードの場合のみ、まずはメールアドレスの単体チェック
                 if (isResetMode) {
-                    if (!email) {
-                        showAuthError("メールアドレスを入力してください。");
-                        return;
-                    }
+                    if (!email) { showAuthError("メールアドレスを入力してください。"); return; }
                 } else {
-                    // 通常のログイン・新規登録時は、メールアドレスとパスワードの両方が必須
-                    if (!email || !password) {
-                        showAuthError("メールアドレスとパスワードを入力してください。");
-                        return;
-                    }
+                    if (!email || !password) { showAuthError("メールアドレスとパスワードを入力してください。"); return; }
                 }
 
-                // 共通のドメインチェック（パスワードリセット時も対象）
                 if (!email.endsWith(`@${ALLOWED_DOMAIN}`)) {
                     showAuthError(`「@${ALLOWED_DOMAIN}」のメールアドレスのみ登録・ログインできます。`);
                     return;
                 }
 
-                // =======================================================
-                // 🌟 【新規追加】パスワードリセット（再設定メール送信）処理
-                // =======================================================
                 if (isResetMode) {
                     try {
-                        if (isDemoMode) {
-                            alert("【デモモード】パスワード再設定メールの送信シミュレーションが成功しました。");
-                        } else {
-                            // Firebase AuthenticationからsendPasswordResetEmailを動的にインポートして送信
+                        if (!isDemoMode) {
                             const { sendPasswordResetEmail } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js");
-                            auth.languageCode = 'ja'; // メール言語を日本語に設定
+                            auth.languageCode = 'ja';
                             await sendPasswordResetEmail(auth, email);
-
-                            alert(
-                                `【パスワード再設定メールを送信しました】\n\n` +
-                                `${email} 宛に再設定用のリンクを送信しました。\n` +
-                                `メール内に記載されたリンクから新しいパスワードを設定してください。\n\n` +
-                                `※メールが届かない場合は、迷惑メールフォルダもご確認ください。`
-                            );
+                            alert("パスワード再設定メールを送信しました！");
                         }
-                        // 送信成功後、自動的にログイン画面に戻す（下部のトグルボタンのクリックを模倣）
-                        if (toggleBtn) toggleBtn.click();
+                        toggleBtn.click();
                     } catch (error) {
-                        console.error("パスワードリセットエラー:", error);
-                        if (error.code === "auth/user-not-found") {
-                            showAuthError("このメールアドレスは登録されていません。");
-                        } else if (error.code === "auth/invalid-email") {
-                            showAuthError("メールアドレスの形式が正しくありません。");
-                        } else {
-                            showAuthError("メール送信に失敗しました。時間をおいて再度お試しください。");
-                        }
+                        showAuthError("メール送信に失敗しました。");
                     }
-                    return; // リセット処理はここで終了
+                    return;
                 }
 
-                // =======================================================
-                // 🌟 新規アカウント登録処理（既存ロジック）
-                // =======================================================
                 if (isRegisterMode) {
-                    if (!dept || !name) {
-                        showAuthError("部署名と氏名を入力してください。");
-                        return;
-                    }
-
+                    if (!dept || !name) { showAuthError("部署名と氏名を入力してください。"); return; }
                     try {
-                        let user;
                         if (isDemoMode) {
-                            const res = await mockCreateUser(email, password, dept, name);
-                            user = res.user;
+                            await mockCreateUser(email, password, dept, name);
                         } else {
-                            // 1. Firebase Authenticationでアカウントを作成
                             const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-                            user = userCredential.user;
-
-                            // 2. ユーザー情報をFirestoreに保存
-                            const userDocRef = doc(db, 'common_users', user.uid);
-                            await setDoc(userDocRef, {
-                                dept: dept,
-                                name: name,
-                                email: email,
-                                createdAt: new Date().toISOString()
+                            const user = userCredential.user;
+                            await setDoc(doc(db, 'common_users', user.uid), {
+                                dept, name, email, createdAt: new Date().toISOString()
                             });
-
-                            // 3. 確認メールを日本語で送信し、一旦ログアウトさせて仮登録状態にする
                             const { sendEmailVerification } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js");
                             auth.languageCode = 'ja';
                             await sendEmailVerification(user);
                             await signOut(auth);
                         }
-
-                        // 4. モーダルがあれば閉じる
-                        if (window.closeModal) window.closeModal();
-
-                        // 🌟【1秒タイマー】自動引き戻しのバタバタが静止した後にアラートを出す
                         setTimeout(() => {
-                            alert(
-                                `【仮登録が完了しました！】\n\n` +
-                                `${email} 宛にアカウント有効化メールを送信しました。\n` +
-                                `迷惑メールフォルダに着信している可能性があります。\n` +
-                                `メール内のリンクをクリックしてアカウントを有効化した後、ログイン画面からログインしてください。\n` +
-                                `リンクをクリックし、Complete verification（検証を完了する）を押してください。\n\n` +
-                                `※リンクをクリックするまで、システムにはログインできません。`
-                            );
-
-                            // アラートの「OK」が押された瞬間、裏のモードも見た目も通常ログイン画面に強制固定
+                            alert("仮登録が完了しました！確認メールのリンクをクリックしてアカウントを有効化した後、ログインしてください。");
                             isRegisterMode = false;
-                            if (authTitle) authTitle.textContent = "学内アカウントでサインイン";
-                            if (primaryBtn) primaryBtn.textContent = "ログインする";
-                            if (toggleBtn) toggleBtn.textContent = "この三神峯事務室システムを初めて利用する方（新規登録）";
-                            if (registerFields) registerFields.classList.add("hidden");
-
-                            // 入力欄をきれいに掃除
+                            authTitle.textContent = "学内アカウントでサインイン";
+                            primaryBtn.textContent = "ログインする";
+                            toggleBtn.textContent = "この三神峯事務室システムを初めて利用する方（新規登録）";
+                            registerFields.classList.add("hidden");
                             document.getElementById("authPassword").value = "";
-                            if (document.getElementById("registerDept")) document.getElementById("registerDept").value = "";
-                            if (document.getElementById("registerName")) document.getElementById("registerName").value = "";
                         }, 1000);
-
                     } catch (error) {
-                        console.error("新規登録エラー:", error);
-                        if (error.code === 'auth/email-already-in-use') {
-                            showAuthError("このメールアドレスは既に登録されています。");
-                        } else if (error.code === 'auth/weak-password') {
-                            showAuthError("パスワードが短すぎます。6文字以上で設定してください。");
-                        } else {
-                            showAuthError("登録に失敗しました。入力内容をご確認ください。");
-                        }
+                        handleAuthError(error);
                     }
                 } else {
-                    // =======================================================
-                    // 🌟 通常ログイン処理（既存ロジック）
-                    // =======================================================
                     try {
-                        if (isDemoMode) {
-                            await mockSignIn(email, password);
-                        } else {
-                            // ① 普通にログインを試みる
+                        if (isDemoMode) await mockSignIn(email, password);
+                        else {
                             const userCredential = await signInWithEmailAndPassword(auth, email, password);
-
-                            // ② ログイン直後にメール認証が済んでいるかチェック！
-                            if (window.checkEmailVerificationOnLogin && !window.checkEmailVerificationOnLogin(userCredential.user)) {
-                                return; // 認証がまだなら、ここで処理を終了してメイン画面に進ませない！
-                            }
+                            if (window.checkEmailVerificationOnLogin && !window.checkEmailVerificationOnLogin(userCredential.user)) return;
                         }
                     } catch (error) {
-                        console.error(error);
                         handleAuthError(error);
                     }
                 }
@@ -956,79 +899,43 @@
             logoutBtn.onclick = async () => {
                 if (confirm("ログアウトしますか？")) {
                     document.getElementById("profileEditForm").classList.add("hidden");
-                    if (isDemoMode) {
-                        setDemoUser(null);
-                    } else {
-                        await signOut(auth);
-                    }
+                    if (isDemoMode) setDemoUser(null);
+                    else await signOut(auth);
                 }
             };
         }
 
-        // --- 🛠️ 異動・改姓名に対応するためのプロフィール編集機能 ---
         window.toggleProfileEditForm = function () {
-            const form = document.getElementById("profileEditForm");
-            form.classList.toggle("hidden");
+            document.getElementById("profileEditForm").classList.toggle("hidden");
         };
 
         window.saveUserProfile = async function () {
             if (!currentUser) return;
             const newDept = document.getElementById("editDept").value.trim();
             const newName = document.getElementById("editName").value.trim();
-
-            if (!newDept || !newName) {
-                alert("新しい部署名と氏名を入力してください。");
-                return;
-            }
+            if (!newDept || !newName) { alert("新しい部署名と氏名を入力してください。"); return; }
 
             try {
                 if (isDemoMode) {
                     localStorage.setItem(`profile_${currentUser.uid}`, JSON.stringify({ dept: newDept, name: newName }));
-                    alert("プロフィールの変更（デモモード）を保存しました。");
-                    handleUserChange(currentUser);
                 } else {
-                    // Firestoreのユーザー情報を直接更新
-                    const userDocRef = doc(db, 'common_users', currentUser.uid);
-                    await setDoc(userDocRef, {
-                        dept: newDept,
-                        name: newName,
-                        email: currentUser.email,
-                        updatedAt: new Date().toISOString()
+                    await setDoc(doc(db, 'common_users', currentUser.uid), {
+                        dept: newDept, name: newName, email: currentUser.email, updatedAt: new Date().toISOString()
                     }, { merge: true });
-
-                    alert("プロフィールの更新に成功しました！異動後の所属名・新しいお名前で応接室をご予約いただけます。");
-
-                    // 表示をリロード
-                    handleUserChange(currentUser);
                 }
+                alert("プロフィールの更新に成功しました！");
+                handleUserChange(currentUser);
                 document.getElementById("profileEditForm").classList.add("hidden");
             } catch (err) {
-                console.error("プロフィール更新エラー:", err);
-                alert("変更の保存に失敗しました。時間をおいて再度お試しください。");
+                alert("変更の保存に失敗しました。");
             }
         };
 
-        // --- 後半部分の機能群の継続 ---
         function handleAuthError(error) {
             let msg = "エラーが発生しました。入力内容を確認してください。";
-            switch (error.code) {
-                case "auth/email-already-in-use":
-                    msg = "このメールアドレスは既に登録されています。";
-                    break;
-                case "auth/invalid-email":
-                    msg = "メールアドレスの形式が正しくありません。";
-                    break;
-                case "auth/weak-password":
-                    msg = "パスワードは6文字以上で設定してください。";
-                    break;
-                case "auth/wrong-password":
-                case "auth/user-not-found":
-                case "auth/invalid-credential":
-                    msg = "メールアドレス、またはパスワードが間違っています。";
-                    break;
-                default:
-                    msg = error.message || msg;
-            }
+            if (error.code === "auth/email-already-in-use") msg = "このメールアドレスは既に登録されています。";
+            else if (error.code === "auth/weak-password") msg = "パスワードは6文字以上で設定してください。";
+            else if (error.code === "auth/wrong-password" || error.code === "auth/user-not-found" || error.code === "auth/invalid-credential") msg = "メールアドレス、またはパスワードが間違っています。";
             showAuthError(msg);
         }
 
@@ -1044,7 +951,7 @@
             errBox.textContent = "";
         }
 
-        // --- 5. カレンダー・日付・新規予約フォームコントロール ---
+        // --- 日付・カレンダー表示制御 ---
         function formatDateKey(date) {
             const yyyy = date.getFullYear();
             const mm = String(date.getMonth() + 1).padStart(2, '0');
@@ -1060,7 +967,6 @@
             const dayName = WEEKDAYS[selectedDate.getDay()];
 
             display.textContent = `${yyyy}年${mm}月${dd}日 (${dayName})`;
-            // 🌟【ここに1行追加】＞ ボタンを押したとき、下の予約フォームの日付も一緒に動かす！
             const formDateInput = document.getElementById("reservationDate");
             if (formDateInput && formDateInput._flatpickr) {
                 formDateInput._flatpickr.setDate(selectedDate, false);
@@ -1091,16 +997,12 @@
             const nextDate = new Date(selectedDate);
             nextDate.setDate(nextDate.getDate() + days);
             nextDate.setHours(0, 0, 0, 0);
-
-            const today = getTodayDate();
-            if (nextDate < today) {
-                return;
-            }
-
+            if (nextDate < getTodayDate()) return;
             selectedDate.setDate(selectedDate.getDate() + days);
             updateDateDisplay();
         };
 
+        // --- 1. 通常の1日予約フォームセットアップ ---
         function setupBookingForm() {
             const startSelect = document.getElementById("startSelect");
             const endSelect = document.getElementById("endSelect");
@@ -1119,14 +1021,11 @@
                 updateBookingValidation();
             };
 
-            endSelect.onchange = () => {
-                updateBookingValidation();
-            };
+            endSelect.onchange = () => updateBookingValidation();
 
             function rebuildEndSelect() {
                 const startTime = startSelect.value;
                 const startIndex = TIME_STEPS.indexOf(startTime);
-
                 endSelect.innerHTML = "";
                 for (let i = startIndex + 1; i < TIME_STEPS.length; i++) {
                     const opt = document.createElement("option");
@@ -1135,17 +1034,243 @@
                     endSelect.appendChild(opt);
                 }
             }
-
             rebuildEndSelect();
 
             submitBtn.onclick = () => {
                 if (!currentUser) return;
                 const dateKey = formatDateKey(selectedDate);
-                const startTime = startSelect.value;
-                const endTime = endSelect.value;
-
-                confirmBookingRange(dateKey, startTime, endTime);
+                confirmBookingRange(dateKey, startSelect.value, endSelect.value);
             };
+        }
+
+        // --- 2. 期間一括予約フォームセットアップ ---
+        function setupRangeBookingForm() {
+            const startTimeSel = document.getElementById("rangeStartTime");
+            const endTimeSel = document.getElementById("rangeEndTime");
+            const submitBtn = document.getElementById("submitRangeBookingBtn");
+
+            // 開始時間（デフォルト 08:00）
+            startTimeSel.innerHTML = "";
+            for (let i = 0; i < TIME_STEPS.length - 1; i++) {
+                const opt = document.createElement("option");
+                opt.value = TIME_STEPS[i];
+                opt.textContent = TIME_STEPS[i];
+                startTimeSel.appendChild(opt);
+            }
+
+            // 終了時間（デフォルト 19:00）
+            endTimeSel.innerHTML = "";
+            for (let i = 1; i < TIME_STEPS.length; i++) {
+                const opt = document.createElement("option");
+                opt.value = TIME_STEPS[i];
+                opt.textContent = TIME_STEPS[i];
+                if (TIME_STEPS[i] === "19:00") opt.selected = true;
+                endTimeSel.appendChild(opt);
+            }
+
+            startTimeSel.onchange = () => updateRangeValidation();
+            endTimeSel.onchange = () => updateRangeValidation();
+
+            submitBtn.onclick = () => {
+                if (!currentUser) return;
+                confirmMultiDayRangeBooking();
+            };
+        }
+
+        // 開始日時〜終了日時に該当する全（日付 × 時間枠）リストを生成する関数
+        function generateTargetDateSlots(startDateStr, startTime, endDateStr, endTime) {
+            const result = [];
+            if (!startDateStr || !endDateStr) return result;
+
+            const startParts = startDateStr.split('-').map(Number);
+            const endParts = endDateStr.split('-').map(Number);
+
+            const cur = new Date(startParts[0], startParts[1] - 1, startParts[2]);
+            const end = new Date(endParts[0], endParts[1] - 1, endParts[2]);
+
+            if (cur > end) return result;
+
+            while (cur <= end) {
+                const dateStr = formatDateKey(cur);
+                const isFirstDay = (dateStr === startDateStr);
+                const isLastDay = (dateStr === endDateStr);
+
+                const dayStartIdx = isFirstDay ? TIME_STEPS.indexOf(startTime) : 0;
+                const dayEndIdx = isLastDay ? TIME_STEPS.indexOf(endTime) : TIME_STEPS.length - 1;
+
+                if (dayStartIdx >= dayEndIdx) {
+                    return []; // 同一日で開始時間 >= 終了時間の場合は無効
+                }
+
+                for (let i = dayStartIdx; i < dayEndIdx; i++) {
+                    result.push({
+                        date: dateStr,
+                        timeSlot: `${TIME_STEPS[i]} - ${TIME_STEPS[i + 1]}`
+                    });
+                }
+
+                cur.setDate(cur.getDate() + 1);
+            }
+            return result;
+        }
+
+        // 期間一括予約のリアルタイムバリデーション
+        window.updateRangeValidation = function () {
+            if (!currentUser) return;
+
+            const startDate = document.getElementById("rangeStartDate").value;
+            const startTime = document.getElementById("rangeStartTime").value;
+            const endDate = document.getElementById("rangeEndDate").value;
+            const endTime = document.getElementById("rangeEndTime").value;
+
+            const errorBox = document.getElementById("rangeValidationError");
+            const errorText = document.getElementById("rangeValidationErrorText");
+            const submitBtn = document.getElementById("submitRangeBookingBtn");
+            const btnText = document.getElementById("submitRangeBtnText");
+
+            if (!startDate || !endDate) {
+                errorBox.classList.add("hidden");
+                submitBtn.disabled = true;
+                return;
+            }
+
+            if (startDate > endDate || (startDate === endDate && TIME_STEPS.indexOf(startTime) >= TIME_STEPS.indexOf(endTime))) {
+                errorText.textContent = "終了日時は開始日時より後の日時に設定してください。";
+                errorBox.classList.remove("hidden");
+                submitBtn.disabled = true;
+                submitBtn.classList.add("opacity-50", "cursor-not-allowed");
+                btnText.textContent = "日時指定エラー";
+                return;
+            }
+
+            const targetPairs = generateTargetDateSlots(startDate, startTime, endDate, endTime);
+
+            // 重複チェック
+            const conflicts = [];
+            for (const pair of targetPairs) {
+                const found = bookingsData.find(b => b.date === pair.date && b.timeSlot === pair.timeSlot);
+                if (found) {
+                    conflicts.push(`${pair.date} ${pair.timeSlot} (${found.dept} / ${found.user})`);
+                    if (conflicts.length >= 3) break; // 最大3件まで例示
+                }
+            }
+
+            if (conflicts.length > 0) {
+                errorText.innerHTML = `指定期間内に既に他の方の予約が入っています：<br>・${conflicts.join("<br>・")}${conflicts.length >= 3 ? "<br>など..." : ""}`;
+                errorBox.classList.remove("hidden");
+                submitBtn.disabled = true;
+                submitBtn.classList.add("opacity-50", "cursor-not-allowed");
+                btnText.textContent = "予約不可（重複あり）";
+            } else {
+                errorBox.classList.add("hidden");
+                submitBtn.disabled = false;
+                submitBtn.classList.remove("opacity-50", "cursor-not-allowed");
+                btnText.textContent = `期間を一括予約する（計 ${targetPairs.length} 枠）`;
+            }
+        };
+
+        // 複数日・期間一括予約の確定モーダル＆分割バッチ保存実行
+        function confirmMultiDayRangeBooking() {
+            const startDate = document.getElementById("rangeStartDate").value;
+            const startTime = document.getElementById("rangeStartTime").value;
+            const endDate = document.getElementById("rangeEndDate").value;
+            const endTime = document.getElementById("rangeEndTime").value;
+            const memo = document.getElementById("rangeMemoInput").value;
+
+            const targetPairs = generateTargetDateSlots(startDate, startTime, endDate, endTime);
+            if (targetPairs.length === 0) return;
+
+            const profileDisplay = document.getElementById("userProfileDisplay").textContent;
+            const profileParts = profileDisplay.split(" / ");
+            const myProfile = {
+                dept: profileParts[0] || "社員",
+                name: profileParts[1] || "メンバー"
+            };
+
+            document.getElementById("modalTitle").textContent = "期間・終日の一括予約を確定しますか？";
+            document.getElementById("modalDescription").innerHTML = `
+                <div class="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+                    <p><strong class="text-slate-700">開始日時:</strong> ${startDate} ${startTime}</p>
+                    <p><strong class="text-slate-700">終了日時:</strong> ${endDate} ${endTime}</p>
+                    <p><strong class="text-slate-700">予約枠数:</strong> 合計 <span class="text-indigo-600 font-bold">${targetPairs.length} 枠</span>（30分単位）</p>
+                    <p><strong class="text-slate-700">予約者:</strong> ${myProfile.dept} / ${myProfile.name}</p>
+                    ${memo ? `<p><strong class="text-slate-700">備考:</strong> ${escapeHtml(memo)}</p>` : ""}
+                </div>
+                <p class="text-[11px] text-slate-400 mt-3">※枠数が多い場合、登録完了まで数秒かかることがあります。</p>
+            `;
+
+            activeModalAction = async () => {
+                const confirmBtn = document.getElementById("modalConfirmBtn");
+                const cancelBtn = document.getElementById("modalCancelBtn");
+                confirmBtn.disabled = true;
+                cancelBtn.disabled = true;
+                confirmBtn.textContent = "一括登録中...";
+
+                const bookingId = "b_range_" + Date.now();
+                const createdAtStr = new Date().toISOString();
+
+                try {
+                    if (isDemoMode) {
+                        let bookings = JSON.parse(localStorage.getItem("demo_bookings") || "[]");
+                        targetPairs.forEach(pair => {
+                            const docId = `${pair.date}_${pair.timeSlot.replace(/[\s:-]/g, "")}`;
+                            bookings = bookings.filter(b => b.id !== docId);
+                            bookings.push({
+                                id: docId,
+                                bookingId: bookingId,
+                                date: pair.date,
+                                timeSlot: pair.timeSlot,
+                                dept: myProfile.dept,
+                                user: myProfile.name,
+                                memo: memo,
+                                createdUserId: currentUser.uid,
+                                createdAt: createdAtStr
+                            });
+                        });
+                        localStorage.setItem("demo_bookings", JSON.stringify(bookings));
+                        bookingsData = bookings;
+                    } else {
+                        // ★ Firestoreの1バッチ上限（500件）を超えないよう、450件ずつ分割して連続コミット
+                        const CHUNK_SIZE = 450;
+                        for (let i = 0; i < targetPairs.length; i += CHUNK_SIZE) {
+                            const chunk = targetPairs.slice(i, i + CHUNK_SIZE);
+                            const batch = writeBatch(db);
+
+                            chunk.forEach(pair => {
+                                const docId = `${pair.date}_${pair.timeSlot.replace(/[\s:-]/g, "")}`;
+                                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'bookings', docId);
+                                batch.set(docRef, {
+                                    bookingId: bookingId,
+                                    date: pair.date,
+                                    timeSlot: pair.timeSlot,
+                                    dept: myProfile.dept,
+                                    user: myProfile.name,
+                                    memo: memo,
+                                    createdUserId: currentUser.uid,
+                                    createdAt: createdAtStr
+                                });
+                            });
+
+                            await batch.commit();
+                        }
+                    }
+
+                    closeModal();
+                    alert(`期間一括予約が完了しました！（全 ${targetPairs.length} 枠を登録）`);
+                    document.getElementById("rangeMemoInput").value = "";
+                    renderScheduleTable();
+                    updateRangeValidation();
+                } catch (err) {
+                    console.error("期間一括予約エラー:", err);
+                    alert("登録中にエラーが発生しました: " + err.message);
+                } finally {
+                    confirmBtn.disabled = false;
+                    cancelBtn.disabled = false;
+                    confirmBtn.textContent = "実行";
+                }
+            };
+
+            openModal();
         }
 
         function getSelectedSlots(startTime, endTime) {
@@ -1173,7 +1298,6 @@
             const dateKey = formatDateKey(selectedDate);
 
             const targetSlots = getSelectedSlots(startTime, endTime);
-
             let hasConflict = false;
             let conflictDetails = "";
 
@@ -1191,24 +1315,21 @@
             tableRows.forEach(row => {
                 const slot = row.dataset.timeslot;
                 const isBooked = todayBookings.some(b => b.timeSlot === slot);
-
-                if (isBooked) {
-                    row.className = "bg-red-100 border-l-4 border-red-600 font-medium text-red-950 transition";
-                } else {
-                    row.className = "bg-white hover:bg-slate-50 transition";
-                }
+                row.className = isBooked
+                    ? "bg-red-100 border-l-4 border-red-600 font-medium text-red-950 transition"
+                    : "bg-white hover:bg-slate-50 transition";
             });
 
-            targetSlots.forEach(slot => {
-                const targetRow = Array.from(tableRows).find(row => row.dataset.timeslot === slot);
-                if (targetRow) {
-                    if (hasConflict) {
-                        targetRow.className = "bg-red-200 border-l-4 border-red-700 font-semibold text-red-950 transition";
-                    } else {
-                        targetRow.className = "bg-blue-100 border-l-4 border-blue-600 font-semibold text-blue-950 transition";
+            if (currentBookingMode === 'single') {
+                targetSlots.forEach(slot => {
+                    const targetRow = Array.from(tableRows).find(row => row.dataset.timeslot === slot);
+                    if (targetRow) {
+                        targetRow.className = hasConflict
+                            ? "bg-red-200 border-l-4 border-red-700 font-semibold text-red-950 transition"
+                            : "bg-blue-100 border-l-4 border-blue-600 font-semibold text-blue-950 transition";
                     }
-                }
-            });
+                });
+            }
 
             if (hasConflict) {
                 errorText.textContent = `選択した時間帯の一部が既に予約されています: ${conflictDetails}`;
@@ -1222,7 +1343,7 @@
             }
         }
 
-        // --- 6. 同期システム & 自動整理 ---
+        // --- リアルタイム同期 & 自動整理 ---
         function startRealtimeSync() {
             if (!currentUser) return;
 
@@ -1231,25 +1352,22 @@
                     bookingsData = JSON.parse(localStorage.getItem("demo_bookings") || "[]");
                     renderScheduleTable();
                     updateBookingValidation();
+                    updateRangeValidation();
                 };
                 loadDemoBookings();
                 window.addEventListener('storage', (e) => {
-                    if (e.key === 'demo_bookings') {
-                        loadDemoBookings();
-                    }
+                    if (e.key === 'demo_bookings') loadDemoBookings();
                 });
             } else {
                 const bookingsCol = collection(db, 'artifacts', appId, 'public', 'data', 'bookings');
                 onSnapshot(bookingsCol, (snapshot) => {
                     bookingsData = [];
                     snapshot.forEach((doc) => {
-                        bookingsData.push({
-                            id: doc.id,
-                            ...doc.data()
-                        });
+                        bookingsData.push({ id: doc.id, ...doc.data() });
                     });
                     renderScheduleTable();
                     updateBookingValidation();
+                    updateRangeValidation();
                 }, (error) => {
                     console.error("データ同期エラー:", error);
                 });
@@ -1276,8 +1394,7 @@
                     querySnapshot.forEach(async (document) => {
                         const data = document.data();
                         if (data.date < todayStr) {
-                            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'bookings', document.id);
-                            await deleteDoc(docRef);
+                            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bookings', document.id));
                         }
                     });
                 } catch (err) {
@@ -1286,20 +1403,20 @@
             }
         }
 
-        // スケジュール表のレンダリング
+        // --- スケジュール表の描画 ---
         function renderScheduleTable() {
             const scheduleBody = document.getElementById("scheduleBody");
             scheduleBody.innerHTML = "";
 
             if (!currentUser) {
-                const tr = document.createElement("tr");
-                tr.innerHTML = `
-                    <td colspan="3" class="py-12 text-center text-slate-400">
-                        <i data-lucide="lock" class="w-8 h-8 mx-auto mb-2 opacity-50 text-slate-400"></i>
-                        スケジュールを表示するにはログインしてください
-                    </td>
+                scheduleBody.innerHTML = `
+                    <tr>
+                        <td colspan="3" class="py-12 text-center text-slate-400">
+                            <i data-lucide="lock" class="w-8 h-8 mx-auto mb-2 opacity-50 text-slate-400"></i>
+                            スケジュールを表示するにはログインしてください
+                        </td>
+                    </tr>
                 `;
-                scheduleBody.appendChild(tr);
                 lucide.createIcons();
                 return;
             }
@@ -1364,6 +1481,7 @@
                     btn.className = "px-3 py-1.5 text-xs font-medium text-slate-500 bg-white hover:bg-slate-100 rounded-lg transition border border-slate-200 shadow-sm";
                     btn.innerHTML = `<i data-lucide="chevrons-up" class="w-3.5 h-3.5 inline mr-1"></i> 開始に指定`;
                     btn.onclick = () => {
+                        switchBookingMode('single');
                         const startVal = slot.split(" - ")[0];
                         document.getElementById("startSelect").value = startVal;
                         document.getElementById("startSelect").dispatchEvent(new Event('change'));
@@ -1380,17 +1498,12 @@
             lucide.createIcons();
         }
 
-        // --- 7. 予約の範囲登録と個別の決定アクション ---
+        // --- 通常の1日予約確定 ---
         function confirmBookingRange(date, startTime, endTime) {
             const memo = document.getElementById("memoInput").value;
-
-            // 🌟ローカルストレージのフォールバックに加え、Firestoreのデータを基準にしたプロフィール情報を引き出す
             const profileDisplay = document.getElementById("userProfileDisplay").textContent;
             const profileParts = profileDisplay.split(" / ");
-            const myProfile = {
-                dept: profileParts[0] || "社員",
-                name: profileParts[1] || "メンバー"
-            };
+            const myProfile = { dept: profileParts[0] || "社員", name: profileParts[1] || "メンバー" };
 
             const displayDate = selectedDate.toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -1409,23 +1522,15 @@
                 try {
                     if (isDemoMode) {
                         let bookings = JSON.parse(localStorage.getItem("demo_bookings") || "[]");
-
                         targetSlots.forEach(slot => {
                             const docId = `${date}_${slot.replace(/[\s:-]/g, "")}`;
                             bookings = bookings.filter(b => b.id !== docId);
                             bookings.push({
-                                id: docId,
-                                bookingId: bookingId,
-                                date: date,
-                                timeSlot: slot,
-                                dept: myProfile.dept,
-                                user: myProfile.name,
-                                memo: memo,
-                                createdUserId: currentUser.uid,
-                                createdAt: new Date().toISOString()
+                                id: docId, bookingId, date, timeSlot: slot,
+                                dept: myProfile.dept, user: myProfile.name, memo,
+                                createdUserId: currentUser.uid, createdAt: new Date().toISOString()
                             });
                         });
-
                         localStorage.setItem("demo_bookings", JSON.stringify(bookings));
                         bookingsData = bookings;
                     } else {
@@ -1434,14 +1539,9 @@
                             const docId = `${date}_${slot.replace(/[\s:-]/g, "")}`;
                             const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'bookings', docId);
                             batch.set(docRef, {
-                                bookingId: bookingId,
-                                date: date,
-                                timeSlot: slot,
-                                dept: myProfile.dept,
-                                user: myProfile.name,
-                                memo: memo,
-                                createdUserId: currentUser.uid,
-                                createdAt: new Date().toISOString()
+                                bookingId, date, timeSlot: slot,
+                                dept: myProfile.dept, user: myProfile.name, memo,
+                                createdUserId: currentUser.uid, createdAt: new Date().toISOString()
                             });
                         });
                         await batch.commit();
@@ -1480,14 +1580,13 @@
                         localStorage.setItem("demo_bookings", JSON.stringify(bookings));
                         bookingsData = bookings;
                     } else {
-                        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'bookings', docId);
-                        await deleteDoc(docRef);
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bookings', docId));
                     }
                     closeModal();
                     renderScheduleTable();
                     updateBookingValidation();
+                    updateRangeValidation();
                 } catch (err) {
-                    console.error("キャンセルエラー:", err);
                     alert("キャンセルに失敗しました。");
                 }
             };
@@ -1495,31 +1594,23 @@
             openModal();
         }
 
-        // --- 8. 各種設定パネル・モーダル表示処理 ---
         function setupConfigPanelValues() {
             const configInput = document.getElementById("configInput");
-            if (savedCustomConfig) {
-                configInput.value = savedCustomConfig;
-            } else if (firebaseConfig.apiKey) {
-                configInput.value = JSON.stringify(firebaseConfig, null, 2);
-            }
+            if (savedCustomConfig) configInput.value = savedCustomConfig;
+            else if (firebaseConfig.apiKey) configInput.value = JSON.stringify(firebaseConfig, null, 2);
         }
 
         window.toggleConfigPanel = function () {
-            const panel = document.getElementById("configPanel");
-            panel.classList.toggle("hidden");
+            document.getElementById("configPanel").classList.toggle("hidden");
         };
 
         window.saveCustomConfig = function () {
             const input = document.getElementById("configInput").value.trim();
-            if (!input) {
-                alert("設定を入力してください。");
-                return;
-            }
+            if (!input) { alert("設定を入力してください。"); return; }
             try {
                 JSON.parse(input);
                 localStorage.setItem('custom_firebase_config', input);
-                alert("本本番設定を保存しました。再起動してクラウドに接続します！");
+                alert("設定を保存しました。再起動します！");
                 location.reload();
             } catch (e) {
                 alert("JSONのフォーマットが正しくありません。");
@@ -1528,7 +1619,7 @@
 
         window.clearCustomConfig = function () {
             localStorage.removeItem('custom_firebase_config');
-            alert("設定をクリアしました。ローカルデモモードで再起動します！");
+            alert("設定をクリアしました。再起動します！");
             location.reload();
         };
 
@@ -1556,18 +1647,11 @@
         };
 
         document.getElementById("modalConfirmBtn").onclick = function () {
-            if (activeModalAction) {
-                activeModalAction();
-            }
+            if (activeModalAction) activeModalAction();
         };
 
         function escapeHtml(str) {
-            return str
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;")
-                .replace(/'/g, "&#039;");
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         }
     </script>
 </body>
